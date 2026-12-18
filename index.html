@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>APEX OVERDRIVE — 3D Arcade Racing & Drift</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230a1020'/><path d='M12 44 L32 14 L52 44 Z' fill='%2300e5ff'/></svg>" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #070a14; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #f4f7ff; }
+    #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    #speed-lines { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.15s; background: radial-gradient(circle at 50% 50%, transparent 45%, rgba(0, 225, 255, 0.24) 100%); }
+
+    /* Shared UI helpers */
+    .hidden { display: none !important; }
+    .glass { background: rgba(10, 15, 28, 0.78); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.14); border-radius: 14px; }
+    .btn {
+      cursor: pointer; border: none; border-radius: 10px; font-weight: 800; letter-spacing: 0.6px;
+      text-transform: uppercase; transition: transform 0.12s, filter 0.12s, background 0.15s;
+      color: #fff; padding: 10px 18px; font-size: 13px;
+    }
+    .btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
+    .btn:active { transform: scale(0.96); }
+    .btn-primary { background: linear-gradient(135deg, #ff3b30, #ff9500); box-shadow: 0 6px 22px rgba(255, 90, 20, 0.45); }
+    .btn-cyan { background: linear-gradient(135deg, #00c6ff, #0072ff); box-shadow: 0 4px 16px rgba(0, 160, 255, 0.35); }
+    .btn-ghost { background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.18); }
+    .btn-gold { background: linear-gradient(135deg, #f5af19, #f12711); }
+
+    /* HOME / GARAGE OVERLAY */
+    #home-ui { position: fixed; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 16px 20px; z-index: 20; }
+    #home-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; pointer-events: auto; }
+    .brand-title { font-size: clamp(24px, 3.6vw, 42px); font-weight: 900; font-style: italic; letter-spacing: 2px; line-height: 1; background: linear-gradient(90deg, #fff 0%, #38e8ff 50%, #ffb703 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; text-shadow: 0 0 28px rgba(56,232,255,0.28); }
+    .brand-sub { font-size: 11px; letter-spacing: 3px; color: #94a8cc; margin-top: 4px; font-weight: 700; }
+    .top-bar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 7px 13px; border-radius: 999px; font-size: 13px; font-weight: 800; }
+    .pill-cr { background: rgba(255, 196, 0, 0.18); border: 1px solid rgba(255, 196, 0, 0.5); color: #ffd644; }
+    .icon-btn { position: relative; padding: 8px 12px; font-size: 12px; }
+    .badge-dot { position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 8px #ff3b30; }
+
+    #home-middle { display: flex; justify-content: space-between; align-items: center; flex: 1; margin: 10px 0; min-height: 0; }
+    #car-panel { width: min(310px, 38vw); padding: 14px; pointer-events: auto; display: flex; flex-direction: column; gap: 10px; max-height: 100%; overflow-y: auto; }
+    .car-name-row { display: flex; justify-content: space-between; align-items: center; }
+    .car-name { font-size: 20px; font-weight: 900; font-style: italic; letter-spacing: 1px; }
+    .car-class { font-size: 11px; padding: 3px 8px; border-radius: 6px; background: rgba(0, 212, 255, 0.2); color: #5ce8ff; font-weight: 800; }
+    .stat-row { display: grid; grid-template-columns: 78px 1fr 26px; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; color: #b8c7e0; }
+    .stat-bar { height: 7px; border-radius: 99px; background: rgba(255,255,255,0.12); overflow: hidden; }
+    .stat-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #00d2ff, #ffb703); transition: width 0.25s; }
+    .car-switcher { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+    .car-dots { display: flex; gap: 5px; }
+    .car-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.25); cursor: pointer; }
+    .car-dot.active { background: #38e8ff; width: 20px; border-radius: 99px; }
+
+    #garage-drawer { width: min(310px, 38vw); padding: 14px; pointer-events: auto; display: flex; flex-direction: column; gap: 10px; max-height: 100%; overflow-y: auto; }
+    .drawer-title { font-size: 12px; font-weight: 800; letter-spacing: 1.5px; color: #7cd8ff; text-transform: uppercase; }
+    .swatch-row { display: flex; gap: 7px; flex-wrap: wrap; }
+    .swatch { width: 26px; height: 26px; border-radius: 50%; cursor: pointer; border: 2px solid rgba(255,255,255,0.25); transition: transform 0.12s; }
+    .swatch.active { border-color: #fff; transform: scale(1.18); box-shadow: 0 0 10px rgba(255,255,255,0.7); }
+    .upg-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: rgba(255,255,255,0.06); padding: 6px 9px; border-radius: 8px; font-size: 11px; }
+    .upg-pips { display: flex; gap: 3px; margin-top: 3px; }
+    .upg-pip { width: 12px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.18); }
+    .upg-pip.on { background: #ffb703; }
+
+    #home-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; pointer-events: auto; flex-wrap: wrap; }
+    .selector-group { display: flex; flex-direction: column; gap: 6px; }
+    .selector-label { font-size: 10px; font-weight: 800; letter-spacing: 1.6px; color: #8da4c8; text-transform: uppercase; }
+    .chip-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .chip { cursor: pointer; padding: 8px 12px; border-radius: 10px; background: rgba(12, 18, 34, 0.82); border: 1px solid rgba(255,255,255,0.15); font-size: 12px; font-weight: 800; color: #cdd9ee; transition: all 0.14s; }
+    .chip.active { background: linear-gradient(135deg, rgba(0, 198, 255, 0.32), rgba(0, 114, 255, 0.36)); border-color: #38e8ff; color: #fff; box-shadow: 0 0 14px rgba(56, 232, 255, 0.25); }
+    #btn-race { padding: 14px 34px; font-size: 17px; font-style: italic; letter-spacing: 1.5px; border-radius: 14px; }
+
+    /* IN-RACE HUD */
+    #race-hud { position: fixed; inset: 0; pointer-events: none; z-index: 25; padding: 14px 18px; display: flex; flex-direction: column; justify-content: space-between; }
+    .hud-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .hud-card { padding: 9px 14px; min-width: 112px; }
+    .hud-lbl { font-size: 10px; font-weight: 800; letter-spacing: 1.4px; color: #8fa6c9; text-transform: uppercase; }
+    .hud-val { font-size: 24px; font-weight: 900; font-style: italic; line-height: 1.1; }
+    .hud-center { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    #drift-banner {
+      padding: 8px 18px; border-radius: 12px; background: linear-gradient(135deg, rgba(255, 115, 0, 0.88), rgba(255, 40, 80, 0.88));
+      font-weight: 900; font-style: italic; font-size: 18px; letter-spacing: 1px; box-shadow: 0 0 24px rgba(255, 90, 20, 0.55);
+      transform: scale(0.95); transition: transform 0.12s, opacity 0.15s;
+    }
+    #event-banner {
+      padding: 6px 14px; border-radius: 999px; background: rgba(0, 210, 255, 0.25); border: 1px solid #38e8ff;
+      font-size: 13px; font-weight: 900; letter-spacing: 1px; color: #dffbff;
+    }
+    #countdown-overlay {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 30;
+      font-size: clamp(64px, 12vw, 130px); font-weight: 900; font-style: italic; color: #fff;
+      text-shadow: 0 0 36px rgba(0, 220, 255, 0.85), 0 6px 20px rgba(0,0,0,0.6);
+    }
+    .hud-top-right { display: flex; align-items: flex-start; gap: 10px; pointer-events: auto; }
+    #minimap { width: 118px; height: 118px; border-radius: 14px; background: rgba(8, 12, 24, 0.72); border: 1px solid rgba(255,255,255,0.16); }
+
+    .hud-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+    #control-hints { display: flex; gap: 6px; flex-wrap: wrap; opacity: 0.92; transition: opacity 0.6s; }
+    .hint-pill { padding: 5px 10px; border-radius: 8px; background: rgba(8, 14, 28, 0.72); border: 1px solid rgba(255,255,255,0.16); font-size: 11px; font-weight: 700; color: #cfe2ff; }
+    .hint-pill b { color: #38e8ff; }
+
+    /* Speedometer cluster */
+    #speedo-wrap { display: flex; align-items: flex-end; gap: 12px; }
+    .nitro-box { width: 150px; padding: 9px 12px; }
+    .nitro-track { height: 10px; border-radius: 99px; background: rgba(255,255,255,0.12); overflow: hidden; margin-top: 5px; }
+    #nitro-fill { height: 100%; width: 50%; background: linear-gradient(90deg, #00e1ff, #ffd000); box-shadow: 0 0 12px #00e1ff; transition: width 0.06s; }
+    .speedo-dial { position: relative; width: 148px; height: 118px; padding: 10px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+    #rpm-svg { position: absolute; top: 4px; left: 9px; width: 130px; height: 84px; }
+    #hud-speed { font-size: 36px; font-weight: 900; font-style: italic; line-height: 1; }
+    .speed-sub { display: flex; gap: 8px; align-items: center; font-size: 11px; font-weight: 800; color: #8da4c8; margin-top: 2px; }
+    #hud-gear { padding: 1px 7px; border-radius: 5px; background: #ff5722; color: #fff; font-size: 12px; font-weight: 900; }
+
+    /* MOBILE CONTROLS: Steer bottom-left, DRIFT + NITRO + BRAKE bottom-right under thumb */
+    #mobile-controls { position: fixed; inset: 0; pointer-events: none; z-index: 28; }
+    .m-left { position: absolute; left: 16px; bottom: 20px; display: flex; gap: 12px; pointer-events: auto; }
+    .m-right { position: absolute; right: 16px; bottom: 20px; display: grid; grid-template-columns: 74px 74px; gap: 10px; pointer-events: auto; }
+    .m-btn {
+      width: 72px; height: 72px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.32);
+      background: rgba(10, 16, 30, 0.72); color: #fff; font-weight: 900; font-size: 12px;
+      display: flex; align-items: center; justify-content: center; flex-direction: column;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+    }
+    .m-btn.active { transform: scale(0.92); background: rgba(56, 232, 255, 0.45); border-color: #38e8ff; }
+    .m-btn-nitro { background: linear-gradient(135deg, rgba(0, 198, 255, 0.78), rgba(0, 114, 255, 0.82)); border-color: #7aefff; }
+    .m-btn-drift { background: linear-gradient(135deg, rgba(255, 115, 0, 0.78), rgba(255, 40, 80, 0.82)); border-color: #ffb74d; }
+    .m-btn-brake { background: rgba(190, 30, 45, 0.72); border-color: #ff6b6b; grid-column: span 2; width: 158px; height: 48px; border-radius: 14px; }
+
+    /* MODALS & TOASTS */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(4, 7, 15, 0.76); backdrop-filter: blur(8px); z-index: 40; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .modal-card { width: min(480px, 94vw); max-height: 88vh; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; }
+    .modal-head h2 { font-size: 20px; font-weight: 900; font-style: italic; letter-spacing: 1px; }
+    .grid-7 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .day-tile { padding: 10px 6px; border-radius: 10px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); text-align: center; font-size: 11px; }
+    .day-tile.claimed { border-color: #2ecc71; background: rgba(46, 204, 113, 0.16); }
+    .day-tile.today { border-color: #ffd644; background: rgba(255, 214, 68, 0.22); box-shadow: 0 0 12px rgba(255,214,68,0.3); }
+    .mission-row { padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,0.06); display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; }
+    .toast-wrap { position: fixed; top: 74px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+    .toast { padding: 8px 16px; border-radius: 10px; background: rgba(16, 26, 46, 0.94); border: 1px solid #38e8ff; font-size: 13px; font-weight: 800; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,0.45); }
+
+    @media (max-width: 720px) {
+      #home-ui { padding: 10px 12px; }
+      #home-middle { flex-direction: column; justify-content: flex-end; align-items: stretch; gap: 8px; }
+      #car-panel, #garage-drawer { width: 100%; max-height: 28vh; padding: 10px; }
+      #garage-drawer { display: none; }
+      #garage-drawer.open-mobile { display: flex; }
+      #home-bottom { flex-direction: column; align-items: stretch; gap: 8px; }
+      #btn-race { width: 100%; padding: 12px; font-size: 16px; }
+      #speedo-wrap { position: fixed; right: 12px; top: 112px; flex-direction: column; align-items: flex-end; gap: 6px; }
+      .speedo-dial { width: 112px; height: 86px; }
+      #rpm-svg { width: 96px; height: 62px; left: 8px; }
+      #hud-speed { font-size: 26px; }
+      .nitro-box { width: 112px; padding: 6px 8px; }
+      #minimap { width: 84px; height: 84px; }
+      #control-hints { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div id="speed-lines"></div>
+  <div id="toast-wrap" class="toast-wrap"></div>
+
+  <!-- HOME / LIVE 3D GARAGE SHOWROOM -->
+  <div id="home-ui">
+    <div id="home-top">
+      <div>
+        <div class="brand-title">APEX OVERDRIVE</div>
+        <div class="brand-sub">3D ARCADE RACING &amp; DRIFT</div>
+      </div>
+      <div class="top-bar-right">
+        <div class="pill pill-cr"><span>&#9733;</span> <span id="ui-credits">1,000</span> CR</div>
+        <button class="btn btn-ghost icon-btn" id="btn-streak">7-DAY <span id="streak-dot" class="badge-dot hidden"></span></button>
+        <button class="btn btn-ghost icon-btn" id="btn-missions">MISSIONS <span id="missions-dot" class="badge-dot hidden"></span></button>
+        <button class="btn btn-ghost icon-btn" id="btn-achievements">TROPHIES</button>
+        <button class="btn btn-ghost icon-btn" id="btn-garage-toggle">CUSTOMIZE</button>
+        <button class="btn btn-ghost icon-btn" id="btn-settings">&#9881;</button>
+      </div>
+    </div>
+
+    <div id="home-middle">
+      <!-- Car Info & Switcher -->
+      <div id="car-panel" class="glass">
+        <div class="car-name-row">
+          <div class="car-name" id="garage-car-name">VORTEX GT</div>
+          <div class="car-class" id="garage-car-class">GT CLASS</div>
+        </div>
+        <div style="font-size:11px; color:#9cb2d6;" id="garage-car-desc">Balanced aerodynamic supercar with razor-sharp cornering.</div>
+        <div class="stat-row"><span>TOP SPEED</span><div class="stat-bar"><div class="stat-fill" id="stat-speed"></div></div><span id="stat-speed-v">78</span></div>
+        <div class="stat-row"><span>NITRO</span><div class="stat-bar"><div class="stat-fill" id="stat-nitro"></div></div><span id="stat-nitro-v">75</span></div>
+        <div class="stat-row"><span>DRIFT</span><div class="stat-bar"><div class="stat-fill" id="stat-drift"></div></div><span id="stat-drift-v">80</span></div>
+        <div class="stat-row"><span>HANDLING</span><div class="stat-bar"><div class="stat-fill" id="stat-handling"></div></div><span id="stat-handling-v">82</span></div>
+        <div class="car-switcher">
+          <button class="btn btn-ghost" id="btn-prev-car">&lsaquo;</button>
+          <div class="car-dots" id="car-dots"></div>
+          <button class="btn btn-ghost" id="btn-next-car">&rsaquo;</button>
+        </div>
+        <button class="btn btn-gold hidden" id="btn-buy-car">UNLOCK FOR 1,800 CR</button>
+      </div>
+
+      <!-- Garage Upgrades & Paint/Underglow -->
+      <div id="garage-drawer" class="glass">
+        <div class="drawer-title">PAINT LIVERY</div>
+        <div class="swatch-row" id="paint-swatches"></div>
+        <div class="drawer-title">NEON UNDERGLOW</div>
+        <div class="swatch-row" id="glow-swatches"></div>
+        <div class="drawer-title">PERFORMANCE UPGRADES</div>
+        <div id="upgrade-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+      </div>
+    </div>
+
+    <div id="home-bottom">
+      <div style="display:flex; gap:14px; flex-wrap:wrap;">
+        <div class="selector-group">
+          <div class="selector-label">GAME MODE</div>
+          <div class="chip-row" id="mode-chips"></div>
+        </div>
+        <div class="selector-group">
+          <div class="selector-label">SCENIC TRACK</div>
+          <div class="chip-row" id="track-chips"></div>
+        </div>
+      </div>
+      <button class="btn btn-primary" id="btn-race">START RACE &#9654;</button>
+    </div>
+  </div>
+
+  <!-- IN-RACE HUD -->
+  <div id="race-hud" class="hidden">
+    <div class="hud-top">
+      <div style="display:flex; gap:8px;">
+        <div class="glass hud-card">
+          <div class="hud-lbl" id="hud-left1-lbl">POSITION</div>
+          <div class="hud-val" id="hud-left1-val">1 / 6</div>
+        </div>
+        <div class="glass hud-card">
+          <div class="hud-lbl" id="hud-left2-lbl">LAP</div>
+          <div class="hud-val" id="hud-left2-val">1 / 3</div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div id="drift-banner" class="hidden">DRIFT x1 &middot; +0</div>
+        <div id="event-banner" class="hidden">SLIPSTREAM BOOST!</div>
+      </div>
+
+      <div class="hud-top-right">
+        <canvas id="minimap" width="118" height="118"></canvas>
+        <button class="btn btn-ghost" id="btn-pause" style="padding:8px 12px;">&#10074;&#10074;</button>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div id="control-hints">
+        <div class="hint-pill"><b>WASD / ARROWS</b> Drive</div>
+        <div class="hint-pill"><b>SPACE</b> Drift</div>
+        <div class="hint-pill"><b>SHIFT / N</b> Apex Nitro</div>
+        <div class="hint-pill"><b>R</b> Reset</div>
+      </div>
+
+      <div id="speedo-wrap">
+        <div class="glass nitro-box">
+          <div style="display:flex; justify-content:space-between; font-size:10px; font-weight:800; color:#7aefff;">
+            <span>APEX NITRO</span><span id="nitro-pct">100%</span>
+          </div>
+          <div class="nitro-track"><div id="nitro-fill"></div></div>
+        </div>
+        <div class="glass speedo-dial">
+          <svg id="rpm-svg" viewBox="0 0 130 84">
+            <path d="M 14 74 A 52 52 0 1 1 116 74" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="9" stroke-linecap="round"/>
+            <path id="rpm-arc" d="M 14 74 A 52 52 0 1 1 116 74" fill="none" stroke="#38e8ff" stroke-width="9" stroke-linecap="round" stroke-dasharray="220" stroke-dashoffset="220"/>
+          </svg>
+          <div id="hud-speed">0</div>
+          <div class="speed-sub"><span>KM/H</span><span id="hud-gear">1</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="countdown-overlay" class="hidden">3</div>
+
+  <!-- MOBILE CONTROLS (Bottom-Left Steer, Bottom-Right DRIFT + NITRO + BRAKE under thumb) -->
+  <div id="mobile-controls" class="hidden">
+    <div class="m-left">
+      <button class="m-btn" id="m-left">&larr;</button>
+      <button class="m-btn" id="m-right">&rarr;</button>
+    </div>
+    <div class="m-right">
+      <button class="m-btn m-btn-drift" id="m-drift">DRIFT</button>
+      <button class="m-btn m-btn-nitro" id="m-nitro">NITRO</button>
+      <button class="m-btn m-btn-brake" id="m-brake">BRAKE / REV</button>
+    </div>
+  </div>
+
+  <!-- GENERIC MODAL (Streak / Missions / Achievements / Settings / Pause / Results) -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-card" class="glass modal-card"></div>
+  </div>
+
+  <script type="module" src="./bundle.js"></script>
+</body>
+</html>
